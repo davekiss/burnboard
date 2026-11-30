@@ -12,7 +12,7 @@ Route::post('/v1/traces', [IngestController::class, 'traces']);
 
 // Leaderboard API
 Route::get('/leaderboard', [LeaderboardController::class, 'index']);
-Route::get('/leaderboard/me', [LeaderboardController::class, 'me'])->middleware('auth:sanctum');
+Route::get('/leaderboard/me', [LeaderboardController::class, 'me']);
 
 // Device flow for CLI setup
 Route::post('/auth/device', [SetupController::class, 'deviceStart']);

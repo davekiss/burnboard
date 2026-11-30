@@ -84,16 +84,13 @@ it('caps limit at 100', function () {
     $response->assertJsonCount(5, 'leaderboard');
 });
 
-// Note: These tests require Sanctum to be configured for the 'sanctum' guard
-// Currently skipped until Sanctum is properly set up
-
 it('returns current user stats at /me endpoint', function () {
-    $user = User::factory()->withGithub()->create();
+    $user = User::factory()->withGithub()->withApiToken()->create();
     Metric::factory()->forUser($user)->tokensInput(25000)->create();
     Metric::factory()->forUser($user)->cost(1.50)->create();
     Metric::factory()->forUser($user)->linesAdded(100)->create();
 
-    $response = $this->actingAs($user, 'sanctum')->getJson('/api/leaderboard/me');
+    $response = $this->withToken($user->api_token)->getJson('/api/leaderboard/me');
 
     $response->assertOk();
     $response->assertJsonStructure([
@@ -111,16 +108,51 @@ it('returns current user stats at /me endpoint', function () {
     ]);
     $response->assertJsonPath('stats.github_username', $user->github_username);
     $response->assertJsonPath('stats.total_tokens', 25000);
-})->skip('Requires Sanctum guard to be configured');
+});
+
+it('returns the authenticated user rank at /me endpoint', function () {
+    $leader = User::factory()->withGithub()->withApiToken()->create();
+    $user = User::factory()->withGithub()->withApiToken()->create();
+
+    Metric::factory()->forUser($leader)->tokensInput(50000)->create();
+    Metric::factory()->forUser($user)->tokensInput(10000)->create();
+
+    $this->withToken($user->api_token)->getJson('/api/leaderboard/me')
+        ->assertOk()
+        ->assertJsonPath('stats.github_username', $user->github_username)
+        ->assertJsonPath('stats.rank', 2);
+
+    $this->withToken($leader->api_token)->getJson('/api/leaderboard/me')
+        ->assertOk()
+        ->assertJsonPath('stats.rank', 1);
+});
 
 it('returns 401 for unauthenticated /me request', function () {
-    $response = $this->getJson('/api/leaderboard/me');
+    $this->getJson('/api/leaderboard/me')
+        ->assertUnauthorized()
+        ->assertJsonPath('error', 'Unauthorized');
+});
 
-    $response->assertUnauthorized();
-})->skip('Requires Sanctum guard to be configured');
+it('returns 401 for unauthenticated /me request without a json accept header', function () {
+    $this->get('/api/leaderboard/me')->assertUnauthorized();
+});
+
+it('returns 401 for /me request with an invalid token', function () {
+    User::factory()->withGithub()->withApiToken()->create();
+
+    $this->withToken('not-a-real-token')->getJson('/api/leaderboard/me')
+        ->assertUnauthorized();
+});
+
+it('returns 401 for /me request with an empty bearer token', function () {
+    User::factory()->withGithub()->create();
+
+    $this->withHeader('Authorization', 'Bearer ')->getJson('/api/leaderboard/me')
+        ->assertUnauthorized();
+});
 
 it('returns model breakdown for user', function () {
-    $user = User::factory()->withGithub()->create();
+    $user = User::factory()->withGithub()->withApiToken()->create();
 
     Metric::factory()->forUser($user)->tokensInput(10000)->state(['model' => 'claude-sonnet-4-20250514'])->create();
     Metric::factory()->forUser($user)->tokensOutput(5000)->state(['model' => 'claude-sonnet-4-20250514'])->create();
@@ -129,11 +161,11 @@ it('returns model breakdown for user', function () {
     Metric::factory()->forUser($user)->tokensInput(2000)->state(['model' => 'claude-haiku-3-5-20241022'])->create();
     Metric::factory()->forUser($user)->cost(0.05)->state(['model' => 'claude-haiku-3-5-20241022'])->create();
 
-    $response = $this->actingAs($user, 'sanctum')->getJson('/api/leaderboard/me');
+    $response = $this->withToken($user->api_token)->getJson('/api/leaderboard/me');
 
     $response->assertOk();
     $response->assertJsonCount(2, 'model_breakdown');
-})->skip('Requires Sanctum guard to be configured');
+});
 
 it('defaults to week period', function () {
     $response = $this->getJson('/api/leaderboard');
