@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Services\LeaderboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,7 +29,12 @@ class LeaderboardController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user();
+        $user = $this->authenticateUser($request);
+
+        if (! $user) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
         $period = $request->get('period', 'week');
 
         $stats = $this->leaderboardService->getUserStats($user, $period);
@@ -39,5 +45,19 @@ class LeaderboardController extends Controller
             'stats' => $stats,
             'model_breakdown' => $modelBreakdown,
         ]);
+    }
+
+    /**
+     * Authenticate the reporter by the same Bearer api_token the OTLP ingest endpoints use.
+     */
+    private function authenticateUser(Request $request): ?User
+    {
+        $token = $request->bearerToken();
+
+        if (! $token) {
+            return null;
+        }
+
+        return User::where('api_token', $token)->first();
     }
 }
